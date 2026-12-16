@@ -19,6 +19,14 @@ object ConverseProtocolSpec extends ZIOSpecDefault:
   case class WeatherInput(city: String) derives Schema
   case class WeatherOutput(temperatureF: Int, conditions: String) derives Schema
 
+  /** A result with what `Schema.toDynamic` turns into `Enumeration` and `SomeValue`, and a map. */
+  enum Sky derives Schema:
+    case Clear, Fog
+  enum Reading derives Schema:
+    case Measured(value: Double)
+    case Missing
+  case class Observation(sky: Sky, gust: Option[Double], calm: Option[Double], readings: List[Reading], extra: Map[String, Int]) derives Schema
+
   private val model = ModelId("provider:model id")
 
   private val responseJson =
@@ -188,6 +196,36 @@ object ConverseProtocolSpec extends ZIOSpecDefault:
       )
     },
 
+    test("loop sends a tool result holding enums, options and maps as the JSON its schema encodes") {
+      val observation = Observation(Sky.Fog, Some(12.5), None, List(Reading.Measured(1.5), Reading.Missing), Map("uv" -> 3))
+      for
+        bodies <- Ref.make(List.empty[String])
+        calls <- Ref.make(0)
+        routes = Routes(
+          RoutePattern.any -> handler { (request: HttpRequest) =>
+            for
+              body <- request.body.asString.orDie
+              _ <- bodies.update(_ :+ body)
+              call <- calls.getAndUpdate(_ + 1)
+            yield Response.json(if call == 0 then toolResponseJson else finalResponseJson)
+          },
+        )
+        port <- Server.install(routes)
+        http <- ZIO.service[HttpClient]
+        tools = (
+          weather = ToolHandler.fromPure((_: WeatherInput) => observation, "Get weather"),
+        )
+        answer <- Bedrock.loop("Weather in Paris?", tools).text.provideLayer(clientLayer(http, port))
+        requests <- bodies.get
+        sent = field(field(field(field(json(requests(1)), "messages").asArray.get(2), "content").asArray.get.head, "toolResult"), "content")
+                 .asArray.flatMap(_.headOption).map(field(_, "json"))
+        expected = zio.schema.codec.JsonCodec.jsonEncoder(Schema[Observation]).toJsonAST(observation).toOption
+      yield assertTrue(
+        answer.contains("64F"),
+        sent.isDefined,
+        sent.map(_.toJson) == expected.map(_.toJson),
+      )
+    },
     test("decodes AWS EventStream text, reasoning, tools, stop reason, cache usage, and latency") {
       val bytes =
         frame("contentBlockStart", """{"contentBlockIndex":0,"start":{"toolUse":{"toolUseId":"call-1","name":"weather"}}}""") ++

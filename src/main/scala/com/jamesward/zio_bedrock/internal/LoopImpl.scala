@@ -4,7 +4,10 @@ import com.jamesward.zio_bedrock.Bedrock
 import com.jamesward.zio_bedrock.Bedrock.*
 import com.jamesward.zio_bedrock.internal.Codecs.given
 import zio.*
+import zio.json.ast.Json
 import zio.schema.{DynamicValue, Schema}
+import zio.schema.codec.JsonCodec
+import zio.schema.codec.json.schemaJson
 import zio.stream.*
 
 private[zio_bedrock] object LoopImpl:
@@ -213,11 +216,19 @@ private[zio_bedrock] object LoopImpl:
             handlerErased(typedInput).foldZIO(
               e =>
                 ZIO.logDebug(s"[Bedrock.loop] dispatch tool=${tu.name} handler_failed").as:
-                  Wire.ToolResultContent(tu.toolUseId, List(Wire.ToolResultBlock.Json(wrapIfPrimitive(errSchema, errSchema.toDynamic(e)))), Some(Wire.ToolResultStatus.Error)),
+                  Wire.ToolResultContent(tu.toolUseId, List(Wire.ToolResultBlock.Json(wrapIfPrimitive(errSchema, asJsonDynamic(errSchema, e)))), Some(Wire.ToolResultStatus.Error)),
               a =>
                 ZIO.logDebug(s"[Bedrock.loop] dispatch tool=${tu.name} handler_succeeded").as:
-                  Wire.ToolResultContent(tu.toolUseId, List(Wire.ToolResultBlock.Json(wrapIfPrimitive(outSchema, outSchema.toDynamic(a)))), Some(Wire.ToolResultStatus.Success)),
+                  Wire.ToolResultContent(tu.toolUseId, List(Wire.ToolResultBlock.Json(wrapIfPrimitive(outSchema, asJsonDynamic(outSchema, a)))), Some(Wire.ToolResultStatus.Success)),
             )}
+
+  /**
+   * A tool's result as the JSON its schema encodes it to, in the plain form the wire's `@directDynamicMapping`
+   * encoder writes. `schema.toDynamic` alone gives `DynamicValue.Enumeration` for an enum (and `SomeValue` for an
+   * `Option`), which that encoder rejects, so a result holding an enum failed the whole loop.
+   */
+  private def asJsonDynamic(schema: Schema[Any], value: Any): DynamicValue =
+    schemaJson.toDynamic(JsonCodec.jsonEncoder(schema).toJsonAST(value).fold(e => Json.Str(s"(unencodable result: $e)"), identity))
 
   private def errorResult(toolUseId: ToolUseId, msg: String): Wire.ToolResultContent =
     Wire.ToolResultContent(toolUseId, List(Wire.ToolResultBlock.Text(msg)), Some(Wire.ToolResultStatus.Error))
