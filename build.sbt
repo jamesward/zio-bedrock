@@ -19,7 +19,7 @@ val zioSchemaVersion = "1.9.2"
 libraryDependencies ++= Seq(
   "dev.zio" %% "zio"                    % zioVersion,
   "dev.zio" %% "zio-direct"             % "1.0.0-RC7",
-  "dev.zio" %% "zio-http"               % "3.12.0",
+  "dev.zio" %% "zio-http"               % "3.12.1",
   "dev.zio" %% "zio-schema-derivation"  % zioSchemaVersion,
   "dev.zio" %% "zio-schema-json"        % zioSchemaVersion,
 
@@ -56,4 +56,4 @@ ThisBuild / versionScheme := Some("semver-spec")
 // SkillsJars: extract agent Skills with `./sbta extractSkillsJars`
 skillsJarsOutputDir := Some(file(".kiro/skills"))
 
-libraryDependencies += "com.jamesward" % "skills" % "0.0.33" % Skills
+libraryDependencies += "com.jamesward" % "skills" % "0.0.34" % Skills
