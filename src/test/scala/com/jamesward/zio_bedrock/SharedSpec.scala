@@ -2,7 +2,6 @@ package com.jamesward.zio_bedrock
 
 import com.jamesward.zio_bedrock.Bedrock.*
 import zio.*
-import zio.direct.*
 import zio.schema.{Schema, derived}
 import zio.test.{TestResult, ZIOSpecDefault, assertCompletes, assertNever, assertTrue}
 
@@ -35,19 +34,19 @@ object SharedSpec:
   val textOnly: BedrockScenario = new BedrockScenario:
     val name = "text-only request returns assistant text"
     val mockScript = List(BedrockMock.MockBehavior.Reply("hello"))
-    def run = defer:
-      val text = Bedrock.chat("Say hello.").text.run
-      assertTrue(text.nonEmpty)
+    def run =
+      Bedrock.chat("Say hello.").text.map: text =>
+        assertTrue(text.nonEmpty)
 
   val asResponse: BedrockScenario = new BedrockScenario:
     val name = ".asResponse exposes stopReason and usage"
     val mockScript = List(BedrockMock.MockBehavior.Reply("hello"))
-    def run = defer:
-      val resp = Bedrock.chat("Say hello.").asResponse.run
-      assertTrue(
-        resp.output.text.toLowerCase.contains("hello"),
-        resp.stopReason == StopReason.EndTurn,
-      )
+    def run =
+      Bedrock.chat("Say hello.").asResponse.map: resp =>
+        assertTrue(
+          resp.output.text.toLowerCase.contains("hello"),
+          resp.stopReason == StopReason.EndTurn,
+        )
 
   val structuredOutput: BedrockScenario = new BedrockScenario:
     val name = ".as[Forecast] decodes JSON into a typed case class"
@@ -57,14 +56,14 @@ object SharedSpec:
         summary = "Rainy with intermittent drizzle.",
       )),
     )
-    def run = defer:
-      val forecast = Bedrock.chat(
+    def run =
+      Bedrock.chat(
         "Give a one-sentence weather forecast for Seattle.",
-      ).as[Forecast].run
-      assertTrue(
-        forecast.city.toLowerCase.contains("seattle"),
-        forecast.summary.nonEmpty,
-      )
+      ).as[Forecast].map: forecast =>
+        assertTrue(
+          forecast.city.toLowerCase.contains("seattle"),
+          forecast.summary.nonEmpty,
+        )
 
   val structuredAsResponse: BedrockScenario = new BedrockScenario:
     val name = ".asResponse[Forecast] exposes typed output + metadata"
@@ -74,12 +73,12 @@ object SharedSpec:
         summary = "Cloudy.",
       )),
     )
-    def run = defer:
-      val resp = Bedrock.chat("Forecast Seattle.").asResponse[Forecast].run
-      assertTrue(
-        resp.output.city.toLowerCase.contains("seattle"),
-        resp.stopReason == StopReason.EndTurn,
-      )
+    def run =
+      Bedrock.chat("Forecast Seattle.").asResponse[Forecast].map: resp =>
+        assertTrue(
+          resp.output.city.toLowerCase.contains("seattle"),
+          resp.stopReason == StopReason.EndTurn,
+        )
 
   /** Send a `RequestConfig` with `toolConfig`, observe a `ToolUse`
     * response, run the tool ourselves, send a follow-up `RequestConfig`
@@ -441,19 +440,17 @@ object SharedSpec:
       BedrockMock.MockBehavior.Reply("abcde"),
     )
     def run =
-      defer:
-        val ref = Ref.make(0).run
-
-        val tools = (
+      for
+        ref <- Ref.make(0)
+        tools = (
           randomLetters = ToolHandler(
             (n: Int) => ref.set(n) *> Random.nextPrintableChar.replicateZIO(n).map(_.mkString),
             "generate n random letters. You MUST call this tool.",
           ),
         )
-
-        val t = Bedrock.loop("You must call the randomLetters tool with the value 5. Do not respond without calling the tool first.", tools).text.run
-
-        assertTrue(t.nonEmpty, ref.get.run == 5)
+        t <- Bedrock.loop("You must call the randomLetters tool with the value 5. Do not respond without calling the tool first.", tools).text
+        n <- ref.get
+      yield assertTrue(t.nonEmpty, n == 5)
 
   val bedrockLoopScenarios: List[BedrockScenario] = List(
     loopSingleTool,
